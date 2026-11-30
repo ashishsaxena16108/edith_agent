@@ -1,0 +1,6 @@
+/chat_memory.json
+/memory_facts.json
+/reminders.db
+/__pycache__
+.venv
+.venv/lib64
