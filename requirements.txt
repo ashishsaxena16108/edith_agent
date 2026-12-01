@@ -1,0 +1,11 @@
+openai
+fastapi
+uvicorn[standard]
+redis
+httpx
+python-dotenv
+ddgs
+requests
+beautifulsoup4
+slack-sdk
+pyTelegramBotAPI
