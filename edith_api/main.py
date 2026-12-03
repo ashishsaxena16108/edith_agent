@@ -1,13 +1,52 @@
+from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
+from starlette.middleware.sessions import SessionMiddleware
 
-from . import redis_store
+from . import auth, redis_store
+from .config import (
+    MODEL,
+    SESSION_COOKIE_SAMESITE,
+    SESSION_COOKIE_SECURE,
+    SESSION_SECRET,
+    SESSION_TTL_SECONDS,
+)
 from .orchestrator import process_message
-from .config import MODEL
+from reminder_checker import get_reminders, start_reminder_checker
 
-app = FastAPI(title="Edith Agent API", version="0.1.0")
+
+def _on_reminder_fire(user_id: str, reminder_id: int, title: str, message: str) -> None:
+    redis_store.add_reminder_event(
+        user_id,
+        {
+            "id": reminder_id,
+            "title": title,
+            "message": message,
+            "fired_at": datetime.now().isoformat(timespec="seconds"),
+        },
+    )
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    start_reminder_checker(on_fire=_on_reminder_fire)
+    yield
+
+
+app = FastAPI(title="Edith Agent API", version="0.4.0", lifespan=lifespan)
+
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=SESSION_SECRET,
+    session_cookie="edith_oauth_session",
+    same_site=SESSION_COOKIE_SAMESITE,
+    https_only=SESSION_COOKIE_SECURE,
+    max_age=SESSION_TTL_SECONDS,
+)
 
 
 class ChatRequest(BaseModel):
@@ -29,16 +68,30 @@ class FactsResponse(BaseModel):
     facts: dict[str, str]
 
 
-def _get_user_id(x_user_id: str | None) -> str:
-    if not x_user_id:
-        raise HTTPException(
-            status_code=401,
-            detail="X-User-Id header is required until Google SSO is added.",
-        )
-    user_id = x_user_id.strip()
-    if not user_id or len(user_id) > 128:
-        raise HTTPException(status_code=400, detail="Invalid user id.")
-    return user_id
+class ReminderItem(BaseModel):
+    id: int
+    title: str
+    message: str
+    remind_at: str
+    repeat_type: str
+    enabled: bool
+
+
+class RemindersResponse(BaseModel):
+    reminders: list[ReminderItem]
+
+
+class ReminderEventsResponse(BaseModel):
+    events: list[dict[str, Any]]
+
+
+@app.get("/")
+def root() -> dict[str, str]:
+    return {
+        "name": "Edith Agent API",
+        "login": "/auth/google/login",
+        "docs": "/docs",
+    }
 
 
 @app.get("/health")
@@ -51,30 +104,91 @@ def health() -> dict[str, Any]:
     return {"status": "ok", "redis": redis_status}
 
 
+@app.get("/auth/google/login")
+async def google_login(request: Request) -> Response:
+    return await auth.google_login(request)
+
+
+@app.get("/auth/google/callback")
+async def google_callback(request: Request) -> Response:
+    return await auth.google_callback(request)
+
+
+@app.post("/auth/refresh")
+def refresh(request: Request, response: Response) -> dict[str, Any]:
+    user = auth.refresh_access_token(request, response)
+    return {"status": "refreshed", "user_id": user["user_id"]}
+
+
+@app.post("/logout")
+def logout(request: Request) -> JSONResponse:
+    response = JSONResponse({"status": "logged out"})
+    auth.logout(request, response)
+    return response
+
+
+@app.get("/me")
+def me(current_user: dict[str, Any] = Depends(auth.get_current_user)) -> dict[str, Any]:
+    return current_user
+
+
 @app.post("/chat", response_model=ChatResponse)
 def chat(
-    request: ChatRequest,
-    x_user_id: str | None = Header(default=None),
+    body: ChatRequest,
+    current_user: dict[str, Any] = Depends(auth.get_current_user),
 ) -> ChatResponse:
-    user_id = _get_user_id(x_user_id)
-    reply, tool_calls = process_message(user_id, request.message)
+    user_id = current_user["user_id"]
+    reply, tool_calls = process_message(user_id, body.message)
     return ChatResponse(reply=reply, user_id=user_id, tool_calls=tool_calls)
 
 
 @app.post("/new-session", response_model=NewSessionResponse)
-def new_session(x_user_id: str | None = Header(default=None)) -> NewSessionResponse:
-    user_id = _get_user_id(x_user_id)
+def new_session(
+    current_user: dict[str, Any] = Depends(auth.get_current_user),
+) -> NewSessionResponse:
+    user_id = current_user["user_id"]
     redis_store.clear_messages(user_id)
     return NewSessionResponse(status="new session started", user_id=user_id)
 
 
 @app.get("/facts", response_model=FactsResponse)
-def get_user_facts(x_user_id: str | None = Header(default=None)) -> FactsResponse:
-    user_id = _get_user_id(x_user_id)
+def get_user_facts(
+    current_user: dict[str, Any] = Depends(auth.get_current_user),
+) -> FactsResponse:
+    user_id = current_user["user_id"]
     return FactsResponse(facts=redis_store.load_facts(user_id))
 
+
+@app.get("/reminders", response_model=RemindersResponse)
+def list_user_reminders(
+    current_user: dict[str, Any] = Depends(auth.get_current_user),
+) -> RemindersResponse:
+    user_id = current_user["user_id"]
+    return RemindersResponse(reminders=get_reminders(user_id=user_id))
+
+
+@app.get("/reminder-events", response_model=ReminderEventsResponse)
+def get_user_reminder_events(
+    limit: int = 20,
+    current_user: dict[str, Any] = Depends(auth.get_current_user),
+) -> ReminderEventsResponse:
+    user_id = current_user["user_id"]
+    return ReminderEventsResponse(
+        events=redis_store.load_reminder_events(user_id, limit=limit)
+    )
+
+
+@app.delete("/reminder-events")
+def clear_user_reminder_events(
+    current_user: dict[str, Any] = Depends(auth.get_current_user),
+) -> dict[str, str]:
+    user_id = current_user["user_id"]
+    redis_store.clear_reminder_events(user_id)
+    return {"status": "reminder events cleared"}
+
+
 @app.get("/v1/models")
-def list_models() -> dict:
+def list_models() -> dict[str, Any]:
     return {
         "object": "list",
         "data": [

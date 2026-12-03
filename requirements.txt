@@ -4,6 +4,8 @@ uvicorn[standard]
 redis
 httpx
 python-dotenv
+authlib
+itsdangerous
 ddgs
 requests
 beautifulsoup4

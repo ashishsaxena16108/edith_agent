@@ -78,9 +78,40 @@ def _get_user_tools(user_id: str) -> tuple[dict[str, Callable[..., Any]], list[d
         redis_store.clear_facts(user_id)
         return "All saved facts cleared."
 
+    from reminder_checker import (
+        add_reminder as db_add_reminder,
+        disable_reminder as db_disable_reminder,
+        list_reminders as db_list_reminders,
+    )
+
+    def add_reminder(
+        title: str,
+        message: str,
+        remind_at: str = "",
+        delay_seconds: int = 0,
+        repeat_type: str = "once",
+    ) -> str:
+        return db_add_reminder(
+            title=title,
+            message=message,
+            remind_at=remind_at,
+            delay_seconds=delay_seconds,
+            repeat_type=repeat_type,
+            user_id=user_id,
+        )
+
+    def list_reminders() -> str:
+        return db_list_reminders(user_id=user_id)
+
+    def disable_reminder(reminder_id: int) -> str:
+        return db_disable_reminder(reminder_id=reminder_id, user_id=user_id)
+
     tool_functions["save_fact"] = save_fact
     tool_functions["get_facts"] = get_facts
     tool_functions["clear_facts"] = clear_facts
+    tool_functions["add_reminder"] = add_reminder
+    tool_functions["list_reminders"] = list_reminders
+    tool_functions["disable_reminder"] = disable_reminder
 
     tools = [t for t in all_tools if t.get("function", {}).get("name") in API_TOOL_NAMES]
 
