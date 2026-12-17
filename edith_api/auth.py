@@ -7,7 +7,7 @@ from authlib.integrations.starlette_client import OAuth
 from fastapi import HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
-from . import redis_store
+from . import rate_limiter, redis_store
 from .config import (
     ACCESS_TOKEN_COOKIE_NAME,
     ACCESS_TOKEN_TTL_SECONDS,
@@ -276,6 +276,7 @@ def get_current_user(request: Request, response: Response) -> dict[str, Any]:
             }
 
     if request.cookies.get(REFRESH_TOKEN_COOKIE_NAME):
+        rate_limiter.enforce_refresh_from_auth(request)
         return refresh_access_token(request, response)
 
     raise HTTPException(status_code=401, detail="Not authenticated.")

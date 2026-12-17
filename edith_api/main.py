@@ -3,11 +3,12 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, redis_store
+from . import auth, rate_limiter, redis_store
+from .deps import authenticated_user, chat_user
 from .config import (
     MODEL,
     SESSION_COOKIE_SAMESITE,
@@ -37,7 +38,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Edith Agent API", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="Edith Agent API", version="0.5.0", lifespan=lifespan)
 
 app.add_middleware(
     SessionMiddleware,
@@ -105,7 +106,8 @@ def health() -> dict[str, Any]:
 
 
 @app.get("/auth/google/login")
-async def google_login(request: Request) -> Response:
+async def google_login(request: Request, response: Response) -> Response:
+    rate_limiter.enforce_auth(request, response)
     return await auth.google_login(request)
 
 
@@ -116,26 +118,30 @@ async def google_callback(request: Request) -> Response:
 
 @app.post("/auth/refresh")
 def refresh(request: Request, response: Response) -> dict[str, Any]:
+    rate_limiter.enforce_refresh(request, response)
     user = auth.refresh_access_token(request, response)
     return {"status": "refreshed", "user_id": user["user_id"]}
 
 
 @app.post("/logout")
-def logout(request: Request) -> JSONResponse:
-    response = JSONResponse({"status": "logged out"})
+def logout(request: Request, response: Response) -> Response:
+    rate_limiter.enforce_auth(request, response)
     auth.logout(request, response)
+    response.status_code = 200
+    response.body = b'{"status":"logged out"}'
+    response.headers["content-type"] = "application/json"
     return response
 
 
 @app.get("/me")
-def me(current_user: dict[str, Any] = Depends(auth.get_current_user)) -> dict[str, Any]:
+def me(current_user: dict[str, Any] = Depends(authenticated_user)) -> dict[str, Any]:
     return current_user
 
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(
     body: ChatRequest,
-    current_user: dict[str, Any] = Depends(auth.get_current_user),
+    current_user: dict[str, Any] = Depends(chat_user),
 ) -> ChatResponse:
     user_id = current_user["user_id"]
     reply, tool_calls = process_message(user_id, body.message)
@@ -144,7 +150,7 @@ def chat(
 
 @app.post("/new-session", response_model=NewSessionResponse)
 def new_session(
-    current_user: dict[str, Any] = Depends(auth.get_current_user),
+    current_user: dict[str, Any] = Depends(authenticated_user),
 ) -> NewSessionResponse:
     user_id = current_user["user_id"]
     redis_store.clear_messages(user_id)
@@ -153,7 +159,7 @@ def new_session(
 
 @app.get("/facts", response_model=FactsResponse)
 def get_user_facts(
-    current_user: dict[str, Any] = Depends(auth.get_current_user),
+    current_user: dict[str, Any] = Depends(authenticated_user),
 ) -> FactsResponse:
     user_id = current_user["user_id"]
     return FactsResponse(facts=redis_store.load_facts(user_id))
@@ -161,7 +167,7 @@ def get_user_facts(
 
 @app.get("/reminders", response_model=RemindersResponse)
 def list_user_reminders(
-    current_user: dict[str, Any] = Depends(auth.get_current_user),
+    current_user: dict[str, Any] = Depends(authenticated_user),
 ) -> RemindersResponse:
     user_id = current_user["user_id"]
     return RemindersResponse(reminders=get_reminders(user_id=user_id))
@@ -170,7 +176,7 @@ def list_user_reminders(
 @app.get("/reminder-events", response_model=ReminderEventsResponse)
 def get_user_reminder_events(
     limit: int = 20,
-    current_user: dict[str, Any] = Depends(auth.get_current_user),
+    current_user: dict[str, Any] = Depends(authenticated_user),
 ) -> ReminderEventsResponse:
     user_id = current_user["user_id"]
     return ReminderEventsResponse(
@@ -180,7 +186,7 @@ def get_user_reminder_events(
 
 @app.delete("/reminder-events")
 def clear_user_reminder_events(
-    current_user: dict[str, Any] = Depends(auth.get_current_user),
+    current_user: dict[str, Any] = Depends(authenticated_user),
 ) -> dict[str, str]:
     user_id = current_user["user_id"]
     redis_store.clear_reminder_events(user_id)

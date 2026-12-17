@@ -40,6 +40,21 @@ REMINDER_EVENT_LIMIT = int(os.getenv("REMINDER_EVENT_LIMIT", "100"))
 # Only enable this for local development. When false, X-User-Id is ignored.
 DEV_AUTH_ENABLED = os.getenv("DEV_AUTH_ENABLED", "false").lower() == "true"
 
+# Redis-backed sliding-window rate limits.
+RATE_LIMIT_ENABLED = os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true"
+RATE_LIMIT_API_PER_MINUTE = int(os.getenv("RATE_LIMIT_API_PER_MINUTE", "120"))
+RATE_LIMIT_API_PER_HOUR = int(os.getenv("RATE_LIMIT_API_PER_HOUR", "2000"))
+RATE_LIMIT_CHAT_PER_MINUTE = int(os.getenv("RATE_LIMIT_CHAT_PER_MINUTE", "20"))
+RATE_LIMIT_CHAT_PER_HOUR = int(os.getenv("RATE_LIMIT_CHAT_PER_HOUR", "200"))
+RATE_LIMIT_CHAT_IP_PER_MINUTE = int(os.getenv("RATE_LIMIT_CHAT_IP_PER_MINUTE", "60"))
+RATE_LIMIT_CHAT_IP_PER_HOUR = int(os.getenv("RATE_LIMIT_CHAT_IP_PER_HOUR", "600"))
+RATE_LIMIT_AUTH_PER_MINUTE = int(os.getenv("RATE_LIMIT_AUTH_PER_MINUTE", "10"))
+RATE_LIMIT_AUTH_PER_HOUR = int(os.getenv("RATE_LIMIT_AUTH_PER_HOUR", "60"))
+RATE_LIMIT_REFRESH_PER_MINUTE = int(os.getenv("RATE_LIMIT_REFRESH_PER_MINUTE", "30"))
+RATE_LIMIT_REFRESH_PER_HOUR = int(os.getenv("RATE_LIMIT_REFRESH_PER_HOUR", "180"))
+RATE_LIMIT_GLOBAL_IP_PER_MINUTE = int(os.getenv("RATE_LIMIT_GLOBAL_IP_PER_MINUTE", "300"))
+TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "false").lower() == "true"
+
 MAX_MESSAGES = 40
 MESSAGE_TTL_SECONDS = 24 * 60 * 60
 FACTS_TTL_SECONDS = 7 * 24 * 60 * 60

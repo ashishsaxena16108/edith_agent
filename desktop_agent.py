@@ -5,6 +5,7 @@ import subprocess
 import threading
 import tkinter as tk
 from datetime import datetime
+from dotenv import load_dotenv
 from tkinter import scrolledtext
 from openai import OpenAI
 from reminder_checker import start_reminder_checker
@@ -12,10 +13,18 @@ from tools import tool_functions, tools
 import tkinter.messagebox as messagebox
 from memory import load_chat_history, save_chat_history
 
+load_dotenv()
+
 # --- OpenRouter client ---
+api_key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+if not api_key:
+    raise SystemExit(
+        "OPENROUTER_API_KEY is not set. Add it to .env or export it in your shell."
+    )
+
 client = OpenAI(
     base_url="https://openrouter.ai/api/v1",
-    api_key=os.environ["OPENROUTER_API_KEY"],
+    api_key=api_key,
 )
 
 MODEL = "openai/gpt-4o-mini"  # Change to any OpenRouter tool-calling model
