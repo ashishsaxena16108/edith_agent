@@ -2,14 +2,26 @@ import json
 import os
 
 import telebot
+from dotenv import load_dotenv
 from openai import OpenAI
 
 from tools import tool_functions, tools
 from memory import load_chat_history, save_chat_history
 from reminder_checker import start_reminder_checker
 
-TELEGRAM_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
-OPENROUTER_API_KEY = os.environ["OPENROUTER_API_KEY"]
+load_dotenv()
+
+TELEGRAM_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+OPENROUTER_API_KEY = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+
+if not TELEGRAM_TOKEN:
+    raise SystemExit(
+        "TELEGRAM_BOT_TOKEN is not set. Add it to .env or export it in your shell."
+    )
+if not OPENROUTER_API_KEY:
+    raise SystemExit(
+        "OPENROUTER_API_KEY is not set. Add it to .env or export it in your shell."
+    )
 
 bot = telebot.TeleBot(TELEGRAM_TOKEN)
 client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=OPENROUTER_API_KEY)

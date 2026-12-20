@@ -2,5 +2,7 @@
 /memory_facts.json
 /reminders.db
 /__pycache__
+**/__pycache__
+.env
 .venv
 .venv/lib64
